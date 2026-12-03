@@ -94,6 +94,8 @@ services:
       # Realm config is mounted read-only. --import-realm scans this dir on
       # every startup but only imports when the realm does not already exist.
       - ./realm-config:/opt/keycloak/data/import:ro
+      # Custom branded login theme (also baked into the Dockerfile image).
+      - ./themes/flaxem:/opt/keycloak/themes/flaxem:ro
 
     ports:
       - "8080:8080"

@@ -137,8 +137,10 @@ public final class FinancialUserStorageProvider implements
 
     @Override
     public UserModel addUser(RealmModel realm, String username) {
-        FinancialUser created = financial.createUser(username, "", "", true);
-        return adapter(realm, created);
+        // Financial System is authoritative - users cannot be created from Keycloak
+        throw new UnsupportedOperationException(
+            "Users cannot be created from Keycloak. Create users in the Financial System instead."
+        );
     }
 
     @Override

@@ -13,6 +13,7 @@ RUN mvn -q -DskipTests package
 FROM quay.io/keycloak/keycloak:26.0 AS keycloak-build
 COPY --from=dms-provider-build /build/dms-keycloak-provider/target/dms-keycloak-provider-*.jar /opt/keycloak/providers/
 COPY --from=financial-provider-build /build/financial-keycloak-provider/target/financial-keycloak-provider-*.jar /opt/keycloak/providers/
+COPY themes/ /opt/keycloak/themes/
 RUN /opt/keycloak/bin/kc.sh build
 
 FROM quay.io/keycloak/keycloak:26.0

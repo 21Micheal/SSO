@@ -2,6 +2,7 @@
   "realm": "idp-dev",
   "displayName": "IDM Platform (Dev)",
   "displayNameHtml": "<b>IDM Platform</b> <span style=\"color:#888\">(Dev)</span>",
+  "loginTheme": "flaxem",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
@@ -64,7 +65,9 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:3000/*##http://localhost:8000/*"
+        "post.logout.redirect.uris": "http://localhost:3000/*##http://localhost:8000/*",
+        "backchannel.logout.url": "http://backend:8000/api/v1/auth/oidc/backchannel-logout/",
+        "backchannel.logout.session.required": "true"
       },
       "protocolMappers": [
         {
@@ -102,7 +105,9 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:3001/login##http://localhost:8001/login"
+        "post.logout.redirect.uris": "http://localhost:3001/login##http://localhost:8001/login",
+        "backchannel.logout.url": "http://financial-backend:8001/api/v1/auth/oidc/backchannel-logout/",
+        "backchannel.logout.session.required": "true"
       },
       "protocolMappers": [
         {
@@ -125,7 +130,7 @@
     {
       "alias": "microsoft",
       "providerId": "microsoft",
-      "enabled": false,
+      "enabled": true,
       "updateProfileFirstLogin": false,
       "trustEmail": false,
       "storeToken": false,
