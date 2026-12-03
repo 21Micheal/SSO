@@ -129,10 +129,11 @@
   "identityProviders": [
     {
       "alias": "microsoft",
+      "displayName": "Microsoft",
       "providerId": "microsoft",
       "enabled": true,
       "updateProfileFirstLogin": false,
-      "trustEmail": false,
+      "trustEmail": true,
       "storeToken": false,
       "addReadTokenRoleOnCreate": false,
       "firstBrokerLoginFlowAlias": "first broker login",
@@ -166,7 +167,7 @@
         "subType": "read-only",
         "config": {
           "priority": ["1"],
-          "enabled": ["true"],
+          "enabled": ["false"],
           "cachePolicy": ["NO_CACHE"],
           "dmsInternalApiBaseUrl": [""],
           "dmsInternalApiKey": [""]

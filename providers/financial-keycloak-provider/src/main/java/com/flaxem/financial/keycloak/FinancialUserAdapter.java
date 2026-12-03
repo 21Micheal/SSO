@@ -159,7 +159,7 @@ final class FinancialUserAdapter extends AbstractUserAdapterFederatedStorage {
 
     @Override
     public Stream<String> getRequiredActionsStream() {
-        return financialUser.mustChangePassword()
+        return financialUser.mustChangePassword() && financialUser.has_usable_password()
             ? Stream.of(UserModel.RequiredAction.UPDATE_PASSWORD.name())
             : Stream.empty();
     }
