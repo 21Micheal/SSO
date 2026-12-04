@@ -65,7 +65,7 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:3000/*##http://localhost:8000/*",
+        "post.logout.redirect.uris": "http://localhost:3000/*##http://localhost:8000/*##http://localhost:3001/*##http://localhost:3001/login",
         "backchannel.logout.url": "http://backend:8000/api/v1/auth/oidc/backchannel-logout/",
         "backchannel.logout.session.required": "true"
       },
@@ -176,7 +176,8 @@
         "clientId": "",
         "clientSecret": "",
         "tenantId": "",
-        "useJwksUrl": "true"
+        "useJwksUrl": "true",
+        "prompt": "select_account"
       }
     }
   ],
