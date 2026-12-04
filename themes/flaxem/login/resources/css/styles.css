@@ -898,3 +898,11 @@ html, body {
   width: 84px;
   height: 84px;
 }
+
+.flx-otp-input {
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  padding-left: 18px;
+}

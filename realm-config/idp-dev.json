@@ -3,6 +3,7 @@
   "displayName": "FSE ERP (Dev)",
   "displayNameHtml": "<b>FSE ERP</b> <span style=\"color:#888\">(Dev)</span>",
   "loginTheme": "flaxem",
+  "browserFlow": "browser with email otp",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
@@ -183,6 +184,59 @@
   ],
 
   "authenticationFlows": [
+    {
+      "alias": "browser with email otp",
+      "description": "Browser login with email + password followed by Email OTP verification",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "identity-provider-redirector",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 30,
+          "flowAlias": "browser with email otp forms",
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser with email otp forms",
+      "description": "Username/password form followed by Email OTP verification",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "flaxem-email-otp",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
     {
       "alias": "microsoft first broker login",
       "description": "Auto-create Keycloak users on first Microsoft Entra sign-in when email is unique",
