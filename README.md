@@ -13,11 +13,11 @@ separate OIDC client in the `idp-dev` realm.
 3. [Starting and stopping](#3-starting-and-stopping)
 4. [Admin console](#4-admin-console)
 5. [Browser URL vs internal URL — the split-horizon explanation](#5-browser-url-vs-internal-url)
-6. [Financial-backed users](#6-financial-backed-users)
+6. [Keycloak-owned identity](#6-keycloak-owned-identity)
 7. [Registered OIDC clients](#7-registered-oidc-clients)
 8. [Adding a new client for a future system](#8-adding-a-new-client)
 9. [How to configure a client application](#9-how-to-configure-a-client-application)
-10. [User federation](#10-user-federation)
+10. [Token mappers](#10-token-mappers)
 11. [Backup and restore](#11-backup-and-restore)
 12. [Day-2 operations](#12-day-2-operations)
 13. [Production checklist](#13-production-checklist)
@@ -35,34 +35,32 @@ separate OIDC client in the `idp-dev` realm.
 ## 2. First-time setup
 
 ```bash
-cd ~/Projects/SSO
+cd ~/Projects/idp
 cp .env.example .env
 nano .env          # set KC_BOOTSTRAP_ADMIN_PASSWORD and KC_DB_PASSWORD
 ```
 
 `.env` is gitignored. Never commit it.
 
-For financial federation, set the same `FINANCIAL_INTERNAL_IDP_API_KEY` in:
+Optional live-authorization mapper secrets (soft-skip if apps are down):
 
-- `~/Projects/SSO/.env`
-- `~/Projects/financial-system/.env`
+- `FINANCIAL_INTERNAL_IDP_API_KEY` — same value in `~/Projects/idp/.env` and `~/Projects/financial-system/.env`
+- `DMS_INTERNAL_IDP_API_KEY` — separate secret shared with IDM/DMS
 
-Use a **separate** `DMS_INTERNAL_IDP_API_KEY` in SSO, IDM, and financial (launcher probe).
+Hub → Keycloak Admin API uses the `financial-admin` client secret from
+`realm-config/idp-dev.json` (also set `KEYCLOAK_ADMIN_CLIENT_SECRET` in
+financial-system). Generate secrets with:
 
-- Get it with:
 ```bash
 openssl rand -hex 32
 ```
-- or
-```py
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
+
 ---
 
 ## 3. Starting and stopping
 
 ```bash
-# Start (detached). The first run builds both Keycloak provider jars.
+# Start (detached). The first run builds both Keycloak mapper jars.
 docker compose up -d --build
 
 # First startup takes ~60 s while Keycloak initialises the database
@@ -70,8 +68,7 @@ docker compose up -d --build
 docker compose logs -f keycloak
 
 # You'll see: "Keycloak 26.0 on JVM (powered by Quarkus) started"
-# then add financial-user-storage in admin (or reset the volume) and sign in
-# with financial-system users.
+# Create users in Keycloak Admin Console (or via Hub Admin API sync).
 
 # Stop (keeps data in the keycloak_db_data volume)
 docker compose down
@@ -83,6 +80,10 @@ docker compose down -v
 > ⚠️ `docker compose down -v` deletes all realm configuration, users, and
 > sessions. Admin console changes made after the initial import are lost.
 > After this, the next `docker compose up` re-imports from `realm-config/`.
+>
+> After upgrading from the old financial-user-storage federation, always
+> `docker compose down -v && docker compose up -d --build` so the realm
+> re-imports without User Federation components.
 
 ---
 
@@ -169,24 +170,33 @@ compared (not a network call).
 
 ---
 
-## 6. Financial-backed users
+## 6. Keycloak-owned identity
 
-This realm does not seed application users. Keycloak reads identity from the
-**financial system** through the `financial-user-storage` federation provider.
-Passwords, profile write-through, and `financial_role` claims come from
-`http://financial-backend:8001/api/v1/internal/idp`.
+Keycloak is the **single identity directory**: passwords, MFA, Microsoft Entra
+federation, and SSO sessions live in `keycloak-db`. Each app
+(`financial-system`, DMS/IDM, …) stores only local RBAC / membership keyed by
+Keycloak’s immutable `sub`.
 
-DMS is a relying party. The `dms-live-authorization-mapper` only loads
-`dms_role` / permissions (by email, because federated users have no `dms_user_id`).
-Do **not** enable `dms-user-storage` as the identity backend.
+**Provisioning paths:**
+- Platform ops: Keycloak Admin Console (`/admin`)
+- Org admins via Hub: financial-system calls Keycloak Admin REST using the
+  confidential `financial-admin` service-account client
+- Microsoft Entra first sign-in: flow `microsoft first broker login` runs
+  **Create User If Unique** (auto-creates a Keycloak user). Apps still use a
+  **strict allowlist** — Hub/DMS deny login until a local RBAC row exists.
 
-Example decoded token claims for `financial-client`:
+Optional token mappers may enrich JWTs with app roles by email; they
+**soft-skip** if the app is down so Keycloak login is not blocked.
+
+Example decoded token claims for `financial-client` (claims present only when
+Hub answered the mapper):
 ```json
 {
   "iss": "http://localhost:8080/realms/idp-dev",
+  "sub": "a1b2c3d4-...",
   "preferred_username": "alice@example.com",
   "financial_user_id": "...",
-  "financial_role": "client_user",
+  "financial_role": "financial_user",
   "financial_permissions": ["finance.read"],
   "organization_id": "...",
   "is_staff": false
@@ -201,9 +211,11 @@ Example decoded token claims for `financial-client`:
 |---|---|---|---|
 | `dms-client` | Document Management System | `http://localhost:3000/*`, `http://localhost:8000/*` | Public (PKCE) |
 | `financial-client` | Financial System | `http://localhost:3001/*`, `http://localhost:8001/*` | Public (PKCE) |
+| `financial-admin` | Financial System → Admin API | *(none — service account)* | Confidential |
 
-Both clients use **Authorization Code + PKCE** (`pkce.code.challenge.method=S256`).
-No client secret is needed or expected.
+Browser clients use **Authorization Code + PKCE**. `financial-admin` uses
+client-credentials; secret is in `realm-config/idp-dev.json` and must match
+financial-system’s `KEYCLOAK_ADMIN_CLIENT_SECRET`.
 
 ---
 
@@ -281,43 +293,28 @@ services:
 
 ---
 
-## 10. User federation
+## 10. Token mappers
 
-Identity backend: `providers/financial-keycloak-provider` (`financial-user-storage`)
-calls `http://financial-backend:8001/api/v1/internal/idp` with
-`Authorization: Bearer <FINANCIAL_INTERNAL_IDP_API_KEY>`.
+Mapper jars only enrich tokens — they do **not** own passwords or user CRUD.
 
-DMS mapper: `providers/dms-keycloak-provider` is **claims-only**. It must not
-validate passwords or create users.
+| Client | Mapper | Claims (when Hub/DMS responds) |
+|---|---|---|
+| `financial-client` | `financial-live-authorization-mapper` | `financial_user_id`, `financial_role`, `financial_permissions`, `organization_id` |
+| `dms-client` | `dms-live-authorization-mapper` | `dms_user_id`, `dms_role`, `dms_permissions`, `dms_groups` |
+
+Both look up by email (or optional user attribute). Failures and 404s are
+soft-skipped so Keycloak can still issue tokens; each app enforces its own
+allowlist after OIDC exchange.
 
 ### Build and deploy
 
-The Dockerfile builds **both** Maven jars and runs `kc.sh build`.
-
 ```bash
-cd ~/Projects/SSO
+cd ~/Projects/idp
 docker compose up -d --build keycloak
 ```
 
-After any SPI change, rebuild the image. Stale Keycloak-local users can shadow
-federation — disable the old DMS user-storage component, add `financial-user-storage`,
-and remove stale local users if lookup looks wrong.
-
-### Enable financial-user-storage
-
-Realm import may not attach the SPI until you add it in admin (or reset the volume):
-
-1. Realm `idp-dev` → User federation → Add provider → `financial-user-storage`.
-2. Base URL `http://financial-backend:8001/api/v1/internal/idp`.
-3. API key = `FINANCIAL_INTERNAL_IDP_API_KEY`.
-4. Disable any existing `dms-user-storage` component.
-
-Creating a user from the Keycloak admin console write-throughs to the financial system.
-
-### Token mappers
-
-- `financial-client`: `financial-live-authorization-mapper` → `financial_role`, `financial_permissions`, `organization_id`.
-- `dms-client`: `dms-live-authorization-mapper` → `dms_role`, `dms_permissions`, `dms_groups` (lookup by email).
+After any mapper change, rebuild the image. Realm import is only applied when
+the realm does not already exist — use `docker compose down -v` to re-import.
 
 ## 11. Backup and restore
 
@@ -379,8 +376,9 @@ When promoting this IdP to staging or production:
 - [ ] Set `KC_HOSTNAME_STRICT=true`
 - [ ] Add a TLS-terminating reverse proxy (nginx/traefik) in front of Keycloak
 - [ ] Set `sslRequired: "external"` in the realm JSON
-- [ ] Remove any old local realm users that duplicate DMS users
+- [ ] Rotate `financial-admin` client secret and store it in a secrets manager
 - [ ] Use a secrets manager (Docker secrets, Vault) instead of `.env`
-- [ ] Restrict `/api/v1/internal/idp/*` so only the Keycloak network can reach it
+- [ ] Restrict `/api/v1/internal/idp/*` authorization endpoints to the Keycloak network
+- [ ] Confirm Microsoft Entra IdP credentials and Create User If Unique flow
 - [ ] Enable brute force protection in the realm settings
 - [ ] Set up Postgres backups on a schedule

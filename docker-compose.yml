@@ -83,10 +83,10 @@ services:
 
       KC_LOG_LEVEL: INFO
 
-      # Financial system is the identity backend (lookup, passwords, write-through).
+      # Optional live authorization mappers (claims enrichment only; soft-skip on failure).
+      # Identity/passwords live in Keycloak — apps own RBAC locally.
       FINANCIAL_INTERNAL_API_BASE_URL: ${FINANCIAL_INTERNAL_API_BASE_URL}
       FINANCIAL_INTERNAL_IDP_API_KEY:  ${FINANCIAL_INTERNAL_IDP_API_KEY}
-      # DMS mapper is claims-only (dms_role / permissions). Separate secret.
       DMS_INTERNAL_API_BASE_URL: ${DMS_INTERNAL_API_BASE_URL}
       DMS_INTERNAL_IDP_API_KEY:  ${DMS_INTERNAL_IDP_API_KEY}
 

@@ -11,14 +11,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
- * Claims-only client. Identity (passwords, user creation) lives in the financial system.
- *
- * One HttpClient is shared for the whole JVM; instances only hold base URL + key.
+ * Claims-only client. Identity (passwords, user creation) lives in Keycloak.
  */
 final class DmsClient {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -34,38 +30,6 @@ final class DmsClient {
         this.apiKey = apiKey == null ? "" : apiKey;
     }
 
-    Optional<DmsUser> lookupByUsername(String username) {
-        return getUser("/users/lookup/?username=" + enc(username));
-    }
-
-    Optional<DmsUser> lookupByEmail(String email) {
-        return getUser("/users/lookup/?email=" + enc(email));
-    }
-
-    Optional<DmsUser> lookupById(String id) {
-        return getUser("/users/lookup/?id=" + enc(id));
-    }
-
-    List<DmsUser> search(String query, int first, int max) {
-        JsonNode root = request(
-            "GET",
-            "/users/search/?q=" + enc(query == null ? "" : query)
-                + "&first=" + first
-                + "&max=" + max,
-            null
-        );
-        return JSON.convertValue(root.path("results"), new TypeReference<List<DmsUser>>() {});
-    }
-
-    int count(String query) {
-        JsonNode root = request(
-            "GET",
-            "/users/search/?q=" + enc(query == null ? "" : query) + "&first=0&max=1",
-            null
-        );
-        return root.path("count").asInt(0);
-    }
-
     /** @throws DmsNotFoundException if DMS has no such user (HTTP 404). */
     Map<String, Object> authorization(String dmsUserId) {
         JsonNode root = request("GET", "/users/" + enc(dmsUserId) + "/authorization/", null);
@@ -76,14 +40,6 @@ final class DmsClient {
     Map<String, Object> authorizationByEmail(String email) {
         JsonNode root = request("GET", "/users/authorization/?email=" + enc(email), null);
         return JSON.convertValue(root, new TypeReference<Map<String, Object>>() {});
-    }
-
-    private Optional<DmsUser> getUser(String path) {
-        try {
-            return Optional.of(JSON.convertValue(request("GET", path, null), DmsUser.class));
-        } catch (DmsNotFoundException ignored) {
-            return Optional.empty();
-        }
     }
 
     private JsonNode request(String method, String path, Object body) {
@@ -106,7 +62,6 @@ final class DmsClient {
                 throw new DmsNotFoundException();
             }
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                // Status only: never echo the body (it may contain user data).
                 throw new IllegalStateException(
                     "DMS internal API returned HTTP " + response.statusCode()
                         + " for " + method + " " + path
@@ -135,7 +90,6 @@ final class DmsClient {
         return value == null ? "" : value.replaceAll("/+$", "");
     }
 
-    /** DMS answered 404. Package-private so the mapper can tell "not provisioned" from "broken". */
     static final class DmsNotFoundException extends RuntimeException {
     }
 }

@@ -1,11 +1,9 @@
 package com.flaxem.financial.keycloak;
 
-import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.jboss.logging.Logger;
-import org.keycloak.OAuthErrorException;
 import org.keycloak.models.ClientSessionContext;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.ProtocolMapperModel;
@@ -17,8 +15,11 @@ import org.keycloak.protocol.oidc.mappers.OIDCIDTokenMapper;
 import org.keycloak.protocol.oidc.mappers.UserInfoTokenMapper;
 import org.keycloak.provider.ProviderConfigProperty;
 import org.keycloak.representations.IDToken;
-import org.keycloak.services.ErrorResponseException;
 
+/**
+ * Optional enrichment of financial_* claims. Soft-skips when Hub is down or the
+ * user has no local RBAC row — Hub OIDC exchange remains the hard allowlist gate.
+ */
 public final class FinancialRoleProtocolMapper extends AbstractOIDCProtocolMapper
     implements OIDCAccessTokenMapper, OIDCIDTokenMapper, UserInfoTokenMapper {
 
@@ -55,7 +56,7 @@ public final class FinancialRoleProtocolMapper extends AbstractOIDCProtocolMappe
 
     @Override
     public String getHelpText() {
-        return "Loads financial_role, permissions, and organization_id at token issuance.";
+        return "Loads financial_role, permissions, and organization_id at token issuance (soft-skip).";
     }
 
     @Override
@@ -81,40 +82,59 @@ public final class FinancialRoleProtocolMapper extends AbstractOIDCProtocolMappe
         KeycloakSession keycloakSession,
         ClientSessionContext clientSessionCtx
     ) {
+        String baseUrl = configValue(mappingModel, CONFIG_BASE_URL, env("FINANCIAL_INTERNAL_API_BASE_URL"));
+        String apiKey = configValue(mappingModel, CONFIG_API_KEY, env("FINANCIAL_INTERNAL_IDP_API_KEY"));
+        FinancialClient client = new FinancialClient(baseUrl, apiKey);
+
         String financialUserId = userSession.getUser().getFirstAttribute("financial_user_id");
-        if (financialUserId == null || financialUserId.isBlank()) {
-            LOG.debugf("User %s has no financial_user_id attribute; skipping financial claims.",
-                userSession.getUser().getId());
+        Map<String, Object> authz;
+        try {
+            if (financialUserId != null && !financialUserId.isBlank()) {
+                authz = client.authorization(financialUserId);
+            } else {
+                String email = userSession.getUser().getEmail();
+                if (email == null || email.isBlank()) {
+                    email = userSession.getUser().getUsername();
+                }
+                if (email == null || email.isBlank()) {
+                    LOG.debugf("User %s has no email/username; skipping financial claims.",
+                        userSession.getUser().getId());
+                    return;
+                }
+                authz = client.authorizationByEmail(email);
+                Object id = authz.get("financial_user_id");
+                if (id == null) {
+                    id = authz.get("id");
+                }
+                financialUserId = id == null ? "" : String.valueOf(id);
+            }
+        } catch (FinancialClient.FinancialNotFoundException notProvisioned) {
+            LOG.infof(
+                "Financial system reports no account for user %s; issuing token without financial_* claims.",
+                userSession.getUser().getId()
+            );
+            return;
+        } catch (RuntimeException e) {
+            LOG.warnf(
+                e,
+                "Financial authorization lookup failed for user %s; soft-skipping claims.",
+                userSession.getUser().getId()
+            );
             return;
         }
 
-        String baseUrl = configValue(mappingModel, CONFIG_BASE_URL, env("FINANCIAL_INTERNAL_API_BASE_URL"));
-        String apiKey = configValue(mappingModel, CONFIG_API_KEY, env("FINANCIAL_INTERNAL_IDP_API_KEY"));
-        Map<String, Object> authz;
-        try {
-            authz = new FinancialClient(baseUrl, apiKey).authorization(financialUserId);
-        } catch (RuntimeException e) {
-            LOG.errorf(e, "Financial authorization lookup failed for user %s; refusing to issue token.",
-                userSession.getUser().getId());
-            throw new ErrorResponseException(
-                OAuthErrorException.SERVER_ERROR,
-                "Could not load authorization from financial system.",
-                Response.Status.SERVICE_UNAVAILABLE
-            );
-        }
-
         Boolean enabled = (Boolean) authz.get("enabled");
-        if (enabled == null || !enabled) {
-            LOG.warnf("User %s (financial_user_id=%s) is disabled; refusing to issue token.",
-                userSession.getUser().getId(), financialUserId);
-            throw new ErrorResponseException(
-                OAuthErrorException.ACCESS_DENIED,
-                "Financial user is disabled.",
-                Response.Status.FORBIDDEN
+        if (enabled != null && !enabled) {
+            LOG.infof(
+                "Financial user %s is disabled; omitting financial_* claims.",
+                userSession.getUser().getId()
             );
+            return;
         }
 
-        token.getOtherClaims().put("financial_user_id", financialUserId);
+        if (financialUserId != null && !financialUserId.isBlank()) {
+            token.getOtherClaims().put("financial_user_id", financialUserId);
+        }
         token.getOtherClaims().put("financial_role", authz.get("financial_role"));
         token.getOtherClaims().put("financial_permissions", authz.get("permissions"));
         token.getOtherClaims().put("organization_id", authz.get("organization_id"));

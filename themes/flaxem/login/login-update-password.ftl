@@ -1,9 +1,22 @@
 <#import "template.ftl" as layout>
 <#import "field.ftl" as field>
 <#import "buttons.ftl" as buttons>
+<#assign updateAccount = "">
+<#if user?? && user.email?has_content>
+    <#assign updateAccount = user.email>
+<#elseif user?? && user.username?has_content>
+    <#assign updateAccount = user.username>
+<#elseif auth?has_content && auth.attemptedUsername?has_content>
+    <#assign updateAccount = auth.attemptedUsername>
+</#if>
+<#if updateAccount?has_content>
+    <#assign updateSubtitle = "Choose a new password for " + updateAccount + ".">
+<#else>
+    <#assign updateSubtitle = "Choose a new password for your account.">
+</#if>
 <@layout.registrationLayout
     displayMessage=!messagesPerField.existsError('password','password-confirm')
-    subtitle="Choose a new password for your account.";
+    subtitle=updateSubtitle;
     section>
 
     <#if section = "header">
